@@ -13,7 +13,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
-import java.util.logging.Level;
 import java.util.logging.Logger;
 
 /**
@@ -162,64 +161,64 @@ public class SimpleKafkaClient {
      * Produce a message to a topic-partition
      */
     public long send(String topic, int partition, byte[] message) throws IOException {
-        if (!topicMetadata.containsKey(topic)) {
-            refreshMetadata();
-            if (!topicMetadata.containsKey(topic)) {
-                throw new IOException("Topic not found: " + topic);
-            }
-        }
-        
-        // Find the leader for the partition
+        // Always refresh metadata before sending
+        refreshMetadata();
+
+        // Try to find partition leader, but don't fail if not found
+        // The broker will handle forwarding to the correct leader
+        BrokerInfo targetBroker = null;
+
         TopicMetadata metadata = topicMetadata.get(topic);
-        PartitionInfo partitionInfo = null;
-        
-        for (PartitionInfo info : metadata.getPartitions()) {
-            if (info.getId() == partition) {
-                partitionInfo = info;
-                break;
+        if (metadata != null && !metadata.getPartitions().isEmpty()) {
+            for (PartitionInfo info : metadata.getPartitions()) {
+                if (info.getId() == partition) {
+                    targetBroker = brokers.get(info.getLeader());
+                    break;
+                }
             }
         }
-        
-        if (partitionInfo == null) {
-            throw new IOException("Partition not found: " + partition);
-        }
-        
-        int leaderId = partitionInfo.getLeader();
-        BrokerInfo leader = brokers.get(leaderId);
-        
-        if (leader == null) {
-            refreshMetadata();
-            leader = brokers.get(leaderId);
-            
-            if (leader == null) {
-                throw new IOException("Leader broker not found: " + leaderId);
+
+        // Fall back to any available broker if partition not found
+        if (targetBroker == null) {
+            if (brokers.isEmpty()) {
+                throw new IOException("No brokers available");
             }
+            targetBroker = brokers.values().iterator().next();
+            LOGGER.info("Partition leader not found, sending to broker: " + targetBroker);
         }
-        
-        // Send to leader
+
+
+        // Send to broker
         try (SocketChannel channel = SocketChannel.open()) {
-            channel.connect(new InetSocketAddress(leader.getHost(), leader.getPort()));
-            
-            // Send produce request
+            channel.connect(new InetSocketAddress(targetBroker.getHost(), targetBroker.getPort()));
+
             ByteBuffer request = Protocol.encodeProduceRequest(topic, partition, message);
             channel.write(request);
-            
-            // Read response
+
+            // Read response with retry for non-blocking channel
             ByteBuffer response = ByteBuffer.allocate(DEFAULT_BUFFER_SIZE);
-            int bytesRead = channel.read(response);
-            if (bytesRead <= 0) {
-                throw new IOException("No data received from broker");
+            int attempts = 0;
+            while (response.position() == 0 && attempts < 10) {
+                channel.read(response);
+                if (response.position() == 0) Thread.sleep(100);
+                attempts++;
             }
-            
+
+            if (response.position() == 0) {
+                throw new IOException("No response from broker after retries");
+            }
+
             response.flip();
-            
             Protocol.ProduceResult result = Protocol.decodeProduceResponse(response);
-            
+
             if (!result.isSuccess()) {
                 throw new IOException("Failed to produce message: " + result.getError());
             }
-            
+
             return result.getOffset();
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IOException("Interrupted while waiting for broker response");
         }
     }
     

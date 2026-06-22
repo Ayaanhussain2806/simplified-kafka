@@ -45,3 +45,9 @@ public class BrokerInfo {
         return Integer.hashCode(id);
     }
 }
+
+//id — a unique number for each broker (Broker 1, Broker 2, Broker 3). ZooKeeper uses this to tell brokers apart
+//host — the machine address (e.g. localhost or an IP)
+//port — which port this broker listens on (9091, 9092, 9093)
+//equals() — two brokers are the same if they have the same id. Used when the Controller checks "is this broker already registered?"
+//hashCode() — needed whenever you put BrokerInfo objects into a HashSet or HashMap

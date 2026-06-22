@@ -62,7 +62,7 @@ public class SimpleKafkaProducer {
         }
         
         int partitionCount = metadata.getPartitions().size();
-        int partition = random.nextInt(partitionCount);
+        int partition = partitionCount > 0 ? random.nextInt(partitionCount) : 0;
         
         return send(message, partition);
     }

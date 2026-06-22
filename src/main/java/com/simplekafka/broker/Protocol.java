@@ -1,6 +1,6 @@
 package com.simplekafka.broker;
 
-import java.io.IOException;
+import java.io.*;
 import java.nio.ByteBuffer;
 import java.nio.channels.SocketChannel;
 import java.util.ArrayList;
@@ -10,13 +10,13 @@ import java.util.List;
  * Defines the wire protocol for Build Your Own Kafka
  */
 public class Protocol {
-    // Client request types
-    public static final byte PRODUCE = 0x01;
-    public static final byte FETCH = 0x02;
-    public static final byte METADATA = 0x03;
-    public static final byte CREATE_TOPIC = 0x04;
+    // Client request types(client --> broker)
+    public static final byte PRODUCE = 0x01;  //send a message
+    public static final byte FETCH = 0x02;  // read messages
+    public static final byte METADATA = 0x03;   // ask about topics/brokers
+    public static final byte CREATE_TOPIC = 0x04;   // create a new topic
     
-    // Broker response types
+    // Broker response types(broker --> client)
     public static final byte PRODUCE_RESPONSE = 0x11;
     public static final byte FETCH_RESPONSE = 0x12;
     public static final byte METADATA_RESPONSE = 0x13;
